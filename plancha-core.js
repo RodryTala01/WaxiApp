@@ -152,6 +152,27 @@ export function layout(sizes, margin, gap, fill, spread) {
   return result;
 }
 
+// All designs share their finished longest side. Borders stay at print resolution.
+export function fitDimensions(ratio,edge,side){
+  const inner=side-2*edge;
+  return {w:2*edge+Math.max(1,Math.round(inner/Math.max(1,ratio))),
+    h:2*edge+Math.max(1,Math.round(inner*Math.min(1,ratio))),qty:1};
+}
+
+export function fitOneSheet(designs,margin,gap){
+  if(!designs.length)throw Error('Agregá las imágenes que querés acomodar.');
+  let low=Math.max(...designs.map(d=>2*d.edge+1)),high=H-2*margin,best=0;
+  while(low<=high){
+    const side=Math.floor((low+high)/2);
+    const sizes=designs.map(d=>fitDimensions(d.ratio,d.edge,side));
+    const fits=sizes.every(s=>Math.min(s.w,s.h)<=W-2*margin) &&
+      layout(sizes,margin,gap,false,false).pages.length===1;
+    if(fits){best=side;low=side+1;}else high=side-1;
+  }
+  if(!best)throw Error('Para incluir todos los diseños en una A4, reducí la separación, el margen o la expansión del borde.');
+  return best;
+}
+
 // Insert physical resolution metadata into a browser-generated PNG.
 export async function printPNG(canvas) {
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));

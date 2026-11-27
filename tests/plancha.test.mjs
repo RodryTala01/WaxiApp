@@ -91,3 +91,17 @@ test('el giro libre usa ángulos fraccionarios y conserva las 45 piezas',async()
   assert.ok(depth(free)<depth(coarse));
   assert.ok(free.pages.flat().some(p=>!Number.isInteger(p.angle)));
 });
+
+test('ajuste a una sola A4 coloca cada uno de los 25 originales a igual lado mayor',async()=>{
+  const {fitOneSheet,fitDimensions}=await import('../plancha-core.js');
+  for(const count of [1,5,25,45]){
+    const designs=Array.from({length:count},(_,i)=>({ratio:[1,.5,1.8][i%3],edge:i%2?30:0}));
+    const side=fitOneSheet(designs,px(3),px(3));
+    const sizes=designs.map(d=>fitDimensions(d.ratio,d.edge,side));
+    assert.ok(sizes.every(s=>Math.max(s.w,s.h)===side));
+    const result=layout(sizes,px(3),px(3),false,true);
+    assert.deepEqual(result.counts,Array(count).fill(1));
+    assert.equal(result.pages.length,1);
+    if(count===1)assert.equal(side,W-2*px(3));
+  }
+});

@@ -1,4 +1,4 @@
-import {px,W,H,outline,eraseRegion,silhouette,angledLayout,printPNG} from './plancha-core.js';
+import {px,W,H,outline,eraseRegion,silhouette,angledLayout,fitOneSheet,fitDimensions,printPNG} from './plancha-core.js';
 
 const $=id=>document.getElementById(id);
 const key=new URL(location.href).searchParams.get('doc')||'libre';
@@ -24,7 +24,7 @@ async function loadImage(file){
     context(c).drawImage(img,0,0,c.width,c.height);return c;
   }finally{URL.revokeObjectURL(url);}
 }
-function build(item){
+function build(item,fitSide=0){
   const {source,opts}=item, w=source.width,h=source.height;
   const data=context(source).getImageData(0,0,w,h).data;
   let x0=w,y0=h,x1=-1,y1=-1;
@@ -33,19 +33,21 @@ function build(item){
     x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
   }
   if(x1<x0)throw Error('El diseño quedó vacío. Restaurá el fondo.');
-  const limit=px(number(opts.cm===''?$('maxCm').value:opts.cm,.5,29.7)*10);
+  item.ratio=(y1-y0+1)/(x1-x0+1);
+  const limit=fitSide||px(number(opts.cm===''?$('maxCm').value:opts.cm,.5,29.7)*10);
   const edge=opts.border==='on'?number(opts.expand,1,100,true):0;
   const smooth=edge?number(opts.smooth,0,100,true):0;
   const ratio=(y1-y0+1)/(x1-x0+1);
   const innerWidth=opts.legacyWidth?limit-edge*2:Math.max(1,Math.round((limit-edge*2)/Math.max(1,ratio)));
-  const width=innerWidth+edge*2;
+  const fitted=fitSide?fitDimensions(item.ratio,edge,fitSide):null;
+  const width=fitted?.w??(innerWidth+edge*2);
   if(limit<=edge*2 || innerWidth<1)throw Error('El borde supera el ancho del sticker.');
   const innerHeight=Math.max(1,(ratio>1&&!opts.legacyWidth?limit-edge*2:Math.round(innerWidth*ratio)));
-  const height=innerHeight+2*edge;
+  const height=fitted?.h??(innerHeight+2*edge);
   if(height>H)throw Error('El diseño es demasiado alto para una hoja A4.');
   const art=canvas(width,height), ctx=context(art);
   ctx.imageSmoothingQuality='high';
-  ctx.drawImage(source,x0,y0,x1-x0+1,y1-y0+1,edge,edge,innerWidth,innerHeight);
+  ctx.drawImage(source,x0,y0,x1-x0+1,y1-y0+1,edge,edge,width-edge*2,height-edge*2);
   if(!edge)return art;
   // A transparent guard pixel makes the outside stroke continuous at all four extrema.
   const padded=canvas(width+2,height+2), pc=context(padded);
@@ -103,13 +105,25 @@ async function refresh(){
   pages=[];$('download').disabled=true;$('page').hidden=true;
   try{
     if(!items.length)throw Error('Agregá una imagen para empezar.');
+    const fitting=$('mode').value==='fit';
+    const margin=px(number($('margin').value,0,50)),gap=px(number($('gap').value,0,50));
+    let side=0;
+    if(fitting){
+      for(const item of items)if(!item.art||!item.ratio){
+        await restoreSource(item);if(seq!==sequence)return;
+        try{item.art=build(item,px(50));item.fitSide=px(50);}finally{release(item);}
+      }
+      side=fitOneSheet(items.map(i=>({ratio:i.ratio,edge:i.opts.border==='on'?Number(i.opts.expand):0})),margin,gap);
+    }
+    $('maxCm').disabled=fitting;
     for(const item of items){
+      item.card.querySelector('[data-k=cm]').disabled=fitting;
       item.card.querySelector('.edge').hidden=item.opts.border!=='on';
-      item.card.querySelector('.quantity').hidden=$('mode').value==='fill';
-      if(!item.art){
+      item.card.querySelector('.quantity').hidden=$('mode').value!=='exact';
+      if(!item.art||(item.fitSide||0)!==side){
         await restoreSource(item);
         if(seq!==sequence)return;
-        try{item.art=build(item);}catch(e){throw Error(item.name+' · '+e.message);}
+        try{item.art=build(item,side);item.fitSide=side;}catch(e){throw Error(item.name+' · '+e.message);}
         finally{release(item);}
       }
       thumbnail(item);
@@ -121,9 +135,9 @@ async function refresh(){
         i.strips=silhouette(context(i.art).getImageData(0,0,w,h).data,w,h);
         i.maskArt=i.art;
       }
-      return {w,h,strips:i.strips,qty:number(i.opts.qty,1,500,true)};
+      return {w,h,strips:i.strips,qty:fitting?1:number(i.opts.qty,1,500,true)};
     });
-    const result=angledLayout(sizes,px(number($('margin').value,0,50)),px(number($('gap').value,0,50)),
+    const result=angledLayout(sizes,margin,gap,
       $('mode').value==='fill',$('space').value==='spread',step);
     pages=result.pages;
     $('page').replaceChildren(...pages.map((_,i)=>new Option('Hoja '+(i+1),i)));
@@ -135,6 +149,7 @@ async function refresh(){
     }
     const angles=Array.from(turns).sort((a,b)=>a[0]-b[0]).map(([deg,n])=>n+' a '+deg+'°').join(', ');
     $('status').textContent=items.length+' diseños · '+result.counts.reduce((n,c)=>n+c,0)+' copias · '+pages.length+' hoja(s) · '+angles;
+    if(fitting)$('status').textContent+=' · Lado mayor por diseño: '+(side*2.54/300).toLocaleString('es-AR',{maximumFractionDigits:2})+' cm';
     $('download').disabled=!pages.length;
   }catch(e){$('status').textContent=e.message;}
   draw($('sheet'),Number($('page').value));
@@ -201,6 +216,7 @@ $('files').onchange=async e=>{
   for(const file of files)try{await add({file,name:file.name});}catch{errors.push(file.name);}
   await changed();if(errors.length)$('status').textContent+=' · No se pudo abrir '+errors.join(', ');
 };
+$('fit').onclick=()=>{$('mode').value='fit';$('space').value='spread';changed();};
 for(const k of settings)$(k).onchange=()=>{
   if(k==='maxCm')for(const item of items)if(item.opts.cm==='')item.art=null;
   changed();
