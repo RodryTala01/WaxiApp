@@ -32,4 +32,9 @@ export async function probarPlancha(page){
   await frame.locator('#download:enabled').waitFor();
   assert.equal(await frame.locator('[data-k=cm]').first().inputValue(),'8');
   assert.equal(await frame.locator('[data-k=cm]').nth(1).inputValue(),'');
+  await frame.getByRole('button',{name:'Quitar fondo a todas'}).click();
+  await frame.locator('#batch-result').filter({hasText:/Fondos quitados: 44 · Con borde transparente: 1/}).waitFor();
+  await frame.getByRole('button',{name:'Ajustar todas las imágenes a una A4'}).click();
+  await frame.locator('#status').filter({hasText:/45 diseños · 45 copias · 1 hoja/}).waitFor();
+  assert.equal(await frame.locator('#download').isEnabled(),true);
 }

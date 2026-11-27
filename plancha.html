@@ -1,7 +1,8 @@
 <!doctype html><html lang="es-AR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Planchas A4 · Waxi</title><link rel="stylesheet" href="plancha.css">
 <main><section><h2>Diseños</h2><label class="upload">Agregar imágenes<input id="files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/avif,image/gif"></label>
+<button type="button" id="erase-all" disabled>Quitar fondo a todas</button><p id="batch-result" role="status"></p>
 <label>Lado máximo general, borde incluido (cm)<input type="number" id="maxCm" min=".5" max="29.7" step=".01" value="5"></label><h2>Hoja A4</h2>
-<button type="button" id="fit">Ajustar todas las imágenes a una A4</button>
+<button type="button" id="fit" disabled>Ajustar todas las imágenes a una A4</button>
 <label>Copias<select id="mode"><option value="exact">Una copia de cada diseño o cantidad indicada</option><option value="fit">Una A4 con todos los diseños a tamaño similar</option><option value="fill">Incluir todos y completar la última hoja con copias</option></select></label>
 <label>Rotación automática<select id="angles"><option value="free">Giro libre · afinar el ángulo</option><option value="15">Cada 15° · seguir la silueta</option><option value="30">Cada 30°</option><option value="0">Solo 0° y 90°</option></select></label>
 <label>Espacio sobrante<select id="space"><option value="compact">Dejar libre la parte inferior</option><option value="spread">Separar los diseños</option></select></label>

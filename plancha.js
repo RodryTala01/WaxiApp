@@ -101,6 +101,7 @@ function release(item){
 }
 async function refresh(){
   const seq=++sequence;
+  $('fit').disabled=$('erase-all').disabled=!items.length;
   const selected=Number($('page').value)||0;
   pages=[];$('download').disabled=true;$('page').hidden=true;
   try{
@@ -183,16 +184,10 @@ async function add(record){
     catch(e){$('status').textContent=e.message;}
   };
   card.querySelector('[data-action=auto]').onclick=()=>{
-    const c=item.source,ctx=context(c),img=ctx.getImageData(0,0,c.width,c.height);
-    const corners=[[0,0],[c.width-1,0],[0,c.height-1],[c.width-1,c.height-1]];
-    const color=([x,y])=>img.data.slice(4*(x+y*c.width),4*(x+y*c.width)+4);
-    const tol=Number(item.opts.tol);
-    const similar=(a,b)=>a[3]&&b[3]&&[0,1,2].every(k=>Math.abs(a[k]-b[k])<=tol);
-    const seed=corners.find(p=>corners.filter(q=>similar(color(p),color(q))).length>=3);
-    if(!seed){$('status').textContent='El fondo no es uniforme. Tocá las zonas que querés quitar en la miniatura.';return;}
-    const matches=corners.filter(p=>similar(color(p),color(seed)));
-    for(const [x,y] of matches){eraseRegion(img.data,c.width,c.height,y*c.width+x,tol);item.clicks.push([x,y,tol]);}
-    ctx.putImageData(img,0,0);item.art=null;changed();thumbnail(item);
+    const result=removeUniform(item);
+    if(result==='removed'){changed();thumbnail(item);}
+    else $('status').textContent=result==='transparent'?'El borde ya es transparente.':'Revisá este fondo en la miniatura.';
+
   };
   const thumb=card.querySelector('canvas');
   thumb.onclick=e=>{
@@ -206,17 +201,62 @@ async function add(record){
   };
   thumbnail(item);
 }
+function removeUniform(item){
+    const c=item.source,ctx=context(c),img=ctx.getImageData(0,0,c.width,c.height);
+    const corners=[[0,0],[c.width-1,0],[0,c.height-1],[c.width-1,c.height-1]];
+    const color=([x,y])=>img.data.slice(4*(x+y*c.width),4*(x+y*c.width)+4);
+    const tol=Number(item.opts.tol);
+    const similar=(a,b)=>a[3]&&b[3]&&[0,1,2].every(k=>Math.abs(a[k]-b[k])<=tol);
+    const seed=corners.find(p=>corners.filter(q=>similar(color(p),color(q))).length>=3);
+    if(!seed)return corners.every(p=>!color(p)[3])?'transparent':'review';
+    const matches=corners.filter(p=>similar(color(p),color(seed)));
+    for(const [x,y] of matches){eraseRegion(img.data,c.width,c.height,y*c.width+x,tol);}
+    if(!img.data.some((v,i)=>i%4===3 && v>8))return 'review';
+    ctx.putImageData(img,0,0);
+    for(const [x,y] of matches)item.clicks.push([x,y,tol]);
+    item.art=null;return 'removed';
+}
 function applyErase(source,[x,y,tol]){
   const ctx=context(source),img=ctx.getImageData(0,0,source.width,source.height);
   eraseRegion(img.data,source.width,source.height,y*source.width+x,tol);ctx.putImageData(img,0,0);
 }
-$('files').onchange=async e=>{
+async function batchAction(work){
+  const main=document.querySelector('main');
+  if(main.inert)return;
+  main.inert=true;
+  try{await work();}catch(error){$('batch-result').textContent=error.message;}
+  finally{main.inert=false;}
+}
+$('erase-all').onclick=()=>batchAction(async()=>{
+  const review=[];let removed=0,transparent=0;
+  for(const [index,item] of items.entries()){
+    $('batch-result').textContent='Revisando fondos: '+(index+1)+' de '+items.length;
+    await new Promise(resolve=>setTimeout(resolve,0));
+    try{
+      await restoreSource(item);
+      const result=removeUniform(item);
+      if(result==='removed')removed++;
+      else if(result==='transparent')transparent++;
+      else review.push(item.name);
+    }catch{review.push(item.name);}finally{release(item);}
+  }
+  await changed();
+  $('batch-result').textContent='Fondos quitados: '+removed+' · Con borde transparente: '+transparent+
+    (review.length?' · Revisar: '+review.join(', '):'');
+});
+$('files').onchange=e=>batchAction(async()=>{
   const files=Array.from(e.target.files),errors=[];e.target.value='';
   $('status').textContent='Preparando '+files.length+' imágenes…';
   for(const file of files)try{await add({file,name:file.name});}catch{errors.push(file.name);}
   await changed();if(errors.length)$('status').textContent+=' · No se pudo abrir '+errors.join(', ');
-};
-$('fit').onclick=()=>{$('mode').value='fit';$('space').value='spread';changed();};
+});
+$('fit').onclick=()=>batchAction(async()=>{
+  $('mode').value='fit';$('space').value='spread';
+  $('status').textContent='Ajustando '+items.length+' diseños a una A4…';
+  await new Promise(resolve=>setTimeout(resolve,0));
+  await changed();
+  $('sheet').scrollIntoView({block:'nearest'});
+});
 for(const k of settings)$(k).onchange=()=>{
   if(k==='maxCm')for(const item of items)if(item.opts.cm==='')item.art=null;
   changed();
